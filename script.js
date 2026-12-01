@@ -1,5 +1,3 @@
-
-
 /* =====================================
    CONFIGURACIÓN DEL JUEGO
 ===================================== */
@@ -14,6 +12,9 @@ const contador = document.getElementById("contador");
 
 let residuosRestantes = 0;
 let dificultadActual = "";
+let encuestasGuardadas = [];
+let temporizadorInfografia = null;
+let temporizadorVictoria = null;
 let arrastrando = null;
 
 let desplazamientoX = 0;
@@ -37,15 +38,71 @@ function cambiarPantalla(id) {
 }
 
 function mostrarMenu() {
+    detenerTemporizadores();
     cambiarPantalla("menu");
 }
 
-function volverMenu() {
+function detenerTemporizadores() {
+    if (temporizadorInfografia !== null) {
+        clearInterval(temporizadorInfografia);
+        temporizadorInfografia = null;
+    }
 
+    if (temporizadorVictoria !== null) {
+        clearTimeout(temporizadorVictoria);
+        temporizadorVictoria = null;
+    }
+}
+
+function volverMenu() {
+    detenerTemporizadores();
     arrastrando = null;
     zonaLimpieza.classList.remove("activa");
-
     cambiarPantalla("menu");
+}
+
+
+/* =====================================
+   INFOGRAFÍA PREVIA AL JUEGO
+===================================== */
+
+function mostrarInfografia(dificultad) {
+    detenerTemporizadores();
+    dificultadActual = dificultad;
+
+    cambiarPantalla("infografia");
+
+    const textoContador = document.getElementById("contadorInfografia");
+    const boton = document.getElementById("btnContinuar");
+
+    let tiempo = 10;
+    boton.disabled = true;
+    textoContador.textContent = `Podrás continuar en ${tiempo} segundos`;
+
+    temporizadorInfografia = setInterval(() => {
+        tiempo--;
+
+        if (tiempo > 0) {
+            textoContador.textContent = `Podrás continuar en ${tiempo} segundos`;
+        } else {
+            clearInterval(temporizadorInfografia);
+            temporizadorInfografia = null;
+            textoContador.textContent = "¡Ya puedes comenzar!";
+            boton.disabled = false;
+        }
+    }, 1000);
+}
+
+function continuarJuego() {
+    const boton = document.getElementById("btnContinuar");
+
+    // Evita iniciar antes de terminar los 10 segundos.
+    if (boton.disabled || !dificultadActual) {
+        return;
+    }
+
+    detenerTemporizadores();
+    iniciarJuego(dificultadActual);
 }
 
 
@@ -55,6 +112,7 @@ function volverMenu() {
 
 function iniciarJuego(dificultad) {
 
+    detenerTemporizadores();
     dificultadActual = dificultad;
 
     const cantidades = {
@@ -332,20 +390,167 @@ function ajustarLinterna() {
 ===================================== */
 
 function comprobarVictoria() {
-
-    if (residuosRestantes === 0) {
-
+    if (residuosRestantes === 0 && temporizadorVictoria === null) {
         linterna.style.display = "none";
 
-        setTimeout(function() {
-
+        temporizadorVictoria = setTimeout(() => {
+            temporizadorVictoria = null;
             cambiarPantalla("completado");
-
         }, 500);
     }
 }
 
 
+/* =====================================
+   SISTEMA DE ENCUESTAS
+===================================== */
+
+function mostrarEncuesta() {
+    cambiarPantalla("encuesta");
+}
+
+// Las preguntas se guardan completas para que el historial sea claro.
+const preguntasEncuesta = [
+    {
+        campo: "pregunta1",
+        texto: "¿Qué tan importante consideras evitar la contaminación del aire?"
+    },
+    {
+        campo: "pregunta2",
+        texto: "¿Conocías los efectos de los agentes contaminantes NO2, SO2, O3 y CO?"
+    },
+    {
+        campo: "pregunta3",
+        texto: "¿Consideras que el juego te ayudó a comprender los efectos de la contaminación en los pulmones?"
+    },
+    {
+        campo: "pregunta4",
+        texto: "¿Estarías dispuesto a cambiar tus hábitos para reducir la contaminación?"
+    }
+];
+
+function obtenerRegistros() {
+    try {
+        const datos = localStorage.getItem("registrosPulmo");
+        const registros = datos ? JSON.parse(datos) : [];
+        return Array.isArray(registros) ? registros : [];
+    } catch (error) {
+        console.error("No se pudieron leer los registros:", error);
+        return [];
+    }
+}
+
+document.getElementById("formEncuesta").addEventListener("submit", function(event) {
+    event.preventDefault();
+
+    if (!this.reportValidity()) {
+        return;
+    }
+
+    const respuestas = new FormData(this);
+
+    const encuesta = {
+        numero: Date.now(),
+        fecha: new Date().toLocaleString("es-MX"),
+        dificultad: dificultadActual,
+        respuestas: preguntasEncuesta.map(pregunta => ({
+            pregunta: pregunta.texto,
+            respuesta: respuestas.get(pregunta.campo)
+        }))
+    };
+
+    const registros = obtenerRegistros();
+    registros.push(encuesta);
+
+    try {
+        localStorage.setItem("registrosPulmo", JSON.stringify(registros));
+        alert("¡Encuesta registrada correctamente!");
+        this.reset();
+        volverMenu();
+    } catch (error) {
+        console.error("No se pudo guardar la encuesta:", error);
+        alert("No se pudo guardar la encuesta. Revisa el almacenamiento disponible en tu dispositivo.");
+    }
+});
+
+
+/* =====================================
+   CONSULTAR REGISTROS
+===================================== */
+
+function abrirRegistros() {
+    cambiarPantalla("registros");
+    mostrarRegistros();
+}
+
+function mostrarRegistros() {
+    const contenedor = document.getElementById("listaRegistros");
+    const registros = obtenerRegistros();
+
+    contenedor.innerHTML = "";
+
+    if (registros.length === 0) {
+        contenedor.textContent = "Todavía no hay encuestas registradas.";
+        return;
+    }
+
+    registros.slice().reverse().forEach((registro, index) => {
+        const tarjeta = document.createElement("article");
+        tarjeta.classList.add("tarjeta-registro");
+
+        const titulo = document.createElement("h3");
+        titulo.textContent = `ENCUESTA #${registros.length - index}`;
+        tarjeta.appendChild(titulo);
+
+        const fecha = document.createElement("p");
+        fecha.textContent = `Fecha: ${registro.fecha || "No disponible"}`;
+        tarjeta.appendChild(fecha);
+
+        const dificultad = document.createElement("p");
+        dificultad.textContent = `Dificultad: ${registro.dificultad || "No disponible"}`;
+        tarjeta.appendChild(dificultad);
+
+        // Compatibilidad con registros anteriores y con el nuevo formato.
+        if (Array.isArray(registro.respuestas)) {
+            registro.respuestas.forEach((dato) => {
+                const bloque = document.createElement("div");
+                bloque.classList.add("respuesta-registro");
+
+                const pregunta = document.createElement("p");
+                pregunta.classList.add("texto-pregunta");
+                pregunta.textContent = dato.pregunta;
+
+                const respuesta = document.createElement("p");
+                respuesta.classList.add("texto-respuesta");
+                respuesta.textContent = `Respuesta: ${dato.respuesta}`;
+
+                bloque.appendChild(pregunta);
+                bloque.appendChild(respuesta);
+                tarjeta.appendChild(bloque);
+            });
+        } else {
+            preguntasEncuesta.forEach((pregunta) => {
+                const bloque = document.createElement("div");
+                bloque.classList.add("respuesta-registro");
+
+                const preguntaTexto = document.createElement("p");
+                preguntaTexto.classList.add("texto-pregunta");
+                preguntaTexto.textContent = pregunta.texto;
+
+                const respuestaTexto = document.createElement("p");
+                respuestaTexto.classList.add("texto-respuesta");
+                respuestaTexto.textContent =
+                    `Respuesta: ${registro[pregunta.campo] || "Sin respuesta"}`;
+
+                bloque.appendChild(preguntaTexto);
+                bloque.appendChild(respuestaTexto);
+                tarjeta.appendChild(bloque);
+            });
+        }
+
+        contenedor.appendChild(tarjeta);
+    });
+}
 
 
 /* =====================================
